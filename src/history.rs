@@ -7,6 +7,7 @@ use serde::{Serialize, Serializer};
 use serde_json::Value;
 
 use crate::api::{self, Client};
+use crate::mrkdwn;
 
 pub const DEFAULT_LIMIT: usize = 20;
 const METHOD: &str = "conversations.history";
@@ -225,8 +226,12 @@ pub fn message_from(raw: &Value) -> Option<Message> {
 /// what the message says.
 pub(crate) fn layout_text(raw: &Value) -> String {
     let mut lines = blocks_lines(raw);
-    for attachment in items(raw, "attachments") {
-        lines.extend(attachment_lines(attachment));
+    lines.extend(items(raw, "attachments").flat_map(attachment_lines));
+    // Slack shows an attachment's `fallback` only where it cannot draw the
+    // attachment, so it stands in only when nothing else reads; GitHub's
+    // names neither the pull request merged nor how a workflow ended.
+    if lines.is_empty() {
+        lines.extend(items(raw, "attachments").filter_map(|item| non_empty(item, "fallback")));
     }
     lines.join("\n")
 }
@@ -264,47 +269,54 @@ fn blocks_lines(raw: &Value) -> Vec<String> {
 
 /// A block's text object as markup: `mrkdwn` as Slack keeps it, already
 /// escaped; `plain_text` shows as typed, so its `&`, `<` and `>` are
-/// escaped here.
+/// escaped here, from the text decoded first so that one Slack escaped
+/// already is not escaped twice.
 fn text_object(object: &Value) -> Option<String> {
-    let text = object
-        .get("text")
-        .and_then(Value::as_str)
-        .filter(|text| !text.is_empty())?;
+    let text = non_empty(object, "text")?;
     Some(match object.get("type").and_then(Value::as_str) {
-        Some("plain_text") => text
+        Some("plain_text") => mrkdwn::decode_entities(&text)
             .replace('&', "&amp;")
             .replace('<', "&lt;")
             .replace('>', "&gt;"),
-        _ => text.to_string(),
+        _ => text,
     })
 }
 
-/// An attachment's parts in the order Slack draws them, its footer left
-/// out; its `fallback` only when nothing else reads, since GitHub's names
-/// neither the pull request merged nor how a workflow ended.
+/// What an attachment shows, in the order Slack draws it, its footer left
+/// out. A plain title links to its `title_link`, as Slack draws it, so the
+/// match names where the alert is.
 fn attachment_lines(attachment: &Value) -> Vec<String> {
-    let string = |raw: &Value, name: &str| {
-        raw.get(name)
-            .and_then(Value::as_str)
-            .filter(|value| !value.is_empty())
-            .map(str::to_string)
-    };
-    let mut lines: Vec<String> = ["pretext", "author_name", "title", "text"]
-        .iter()
-        .filter_map(|name| string(attachment, name))
-        .collect();
+    let title = non_empty(attachment, "title").map(|title| {
+        match non_empty(attachment, "title_link").filter(|_| !title.contains('<')) {
+            Some(link) => format!("<{link}|{title}>"),
+            None => title,
+        }
+    });
+    let mut lines: Vec<String> = [
+        non_empty(attachment, "pretext"),
+        non_empty(attachment, "author_name"),
+        title,
+        non_empty(attachment, "text"),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
     lines.extend(items(attachment, "fields").filter_map(|field| {
-        let value = string(field, "value")?;
-        Some(match string(field, "title") {
+        let value = non_empty(field, "value")?;
+        Some(match non_empty(field, "title") {
             Some(title) => format!("{title}: {value}"),
             None => value,
         })
     }));
     lines.extend(blocks_lines(attachment));
-    if lines.is_empty() {
-        lines.extend(string(attachment, "fallback"));
-    }
     lines
+}
+
+fn non_empty(raw: &Value, name: &str) -> Option<String> {
+    raw.get(name)
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
 }
 
 fn reaction_from(raw: &Value) -> Option<Reaction> {
@@ -426,6 +438,62 @@ mod tests {
             parse(&json!({"ok": true}), None),
             Err(api::Error::Shape { .. })
         ));
+    }
+
+    #[test]
+    fn a_layout_reads_its_text_blocks_and_skips_its_controls() {
+        let text = layout_text(&json!({"blocks": [
+            {"type": "header", "text": {"type": "plain_text", "text": "Q&A <today>"}},
+            {"type": "section", "text": {"type": "mrkdwn", "text": "*Down* &lt;eu&gt;"},
+             "fields": [{"type": "plain_text", "text": "Q&amp;A"}, {"type": "mrkdwn", "text": ""}],
+             "accessory": {"type": "button", "text": {"type": "plain_text", "text": "Ack"}}},
+            {"type": "context", "elements": [
+                {"type": "mrkdwn", "text": "Status: *open*"},
+                {"type": "image", "image_url": "https://acme.example/i.png", "alt_text": "icon"},
+                {"type": "plain_text", "text": "Prio: high"}]},
+            {"type": "actions", "elements": [{"type": "button", "text": {"type": "plain_text", "text": "Reopen"}}]},
+            {"type": "divider"},
+            {"type": "section"}
+        ]}));
+        assert_eq!(
+            text, "Q&amp;A &lt;today&gt;\n*Down* &lt;eu&gt;\nQ&amp;A\nStatus: *open*  Prio: high",
+            "plain text escaped once, escaped or not; a context on one line; no button, image or empty block"
+        );
+    }
+
+    #[test]
+    fn an_attachment_reads_its_parts_and_links_a_plain_title() {
+        let text = layout_text(&json!({"attachments": [
+            {"fallback": "[FIRING:1] HighLatency", "pretext": "Alertmanager", "author_name": "grafana",
+             "title": "[FIRING:1] HighLatency", "title_link": "https://grafana.acme.example/a/1",
+             "text": "p99 above 2s", "footer": "eu-west",
+             "fields": [{"title": "Severity", "value": "page"}, {"title": "", "value": "eu"}, {"title": "Empty", "value": ""}]},
+            {"title": "<https://github.com/acme/shop/pull/7|#7 Fix cart>", "title_link": "https://github.com/acme/shop/pull/7"}
+        ]}));
+        assert_eq!(
+            text,
+            "Alertmanager\ngrafana\n<https://grafana.acme.example/a/1|[FIRING:1] HighLatency>\np99 above 2s\n\
+             Severity: page\neu\n<https://github.com/acme/shop/pull/7|#7 Fix cart>",
+            "no footer, no fallback beside what reads, a title with its own link kept as is"
+        );
+    }
+
+    #[test]
+    fn a_fallback_stands_in_only_when_nothing_else_reads() {
+        let alone = json!({"attachments": [
+            {"color": "f00", "fallback": "[FIRING] checkout 5xx"},
+            {"image_url": "https://acme.example/i.png", "fallback": "1200x630px image"}
+        ]});
+        assert_eq!(
+            layout_text(&alone),
+            "[FIRING] checkout 5xx\n1200x630px image"
+        );
+        let beside = json!({
+            "blocks": [{"type": "section", "text": {"type": "mrkdwn", "text": "checkout 5xx"}}],
+            "attachments": [{"color": "f00", "fallback": "[FIRING] checkout 5xx"}]
+        });
+        assert_eq!(layout_text(&beside), "checkout 5xx");
+        assert_eq!(layout_text(&json!({"text": ""})), "");
     }
 
     #[test]

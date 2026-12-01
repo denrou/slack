@@ -212,9 +212,8 @@ mod tests {
             status.text,
             "Shop status &lt;internal&gt; &amp; partners\n\
              Shop status · Scheduled maintenance\n\
-             *Payment gateway update*\n*Impact:* a few seconds of errors\nIngestion: unaffected\n\
-             Subscribe to updates",
-            "plain text escaped, an attachment's blocks, a fallback when nothing else reads"
+             *Payment gateway update*\n*Impact:* a few seconds of errors\nIngestion: unaffected",
+            "plain text escaped, an attachment's blocks, no fallback beside what reads"
         );
 
         let person = hit("1796142000.000100");
