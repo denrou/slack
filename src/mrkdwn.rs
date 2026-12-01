@@ -654,7 +654,7 @@ fn repeats_url(label: &str, url: &str) -> bool {
     label == url || (!head.is_empty() && url.starts_with(head))
 }
 
-fn decode_entities(text: &str) -> String {
+pub(crate) fn decode_entities(text: &str) -> String {
     text.replace("&lt;", "<")
         .replace("&gt;", ">")
         .replace("&amp;", "&")

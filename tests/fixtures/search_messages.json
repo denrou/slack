@@ -1,0 +1,262 @@
+{
+  "ok": true,
+  "query": "in:#shop-alerts after:2026-11-29",
+  "messages": {
+    "total": 6,
+    "pagination": {
+      "total_count": 6,
+      "page": 1,
+      "per_page": 20,
+      "page_count": 1,
+      "first": 1,
+      "last": 6
+    },
+    "paging": { "count": 20, "total": 6, "page": 1, "pages": 1 },
+    "matches": [
+      {
+        "iid": "0f6b1c2e-1d6f-4f0a-9a51-3c2b7e1a0001",
+        "team": "T0ACME001",
+        "score": 0,
+        "channel": {
+          "id": "C0ALERTS1",
+          "is_channel": true,
+          "is_group": false,
+          "is_im": false,
+          "is_mpim": false,
+          "is_shared": false,
+          "is_org_shared": false,
+          "is_ext_shared": false,
+          "is_private": true,
+          "is_archived": false,
+          "is_pending_ext_shared": false,
+          "pending_shared": [],
+          "name": "shop-alerts"
+        },
+        "type": "message",
+        "user": "U0PAGER01",
+        "username": "pagerduty eu",
+        "ts": "1796140533.106639",
+        "text": "",
+        "blocks": [
+          {
+            "type": "section",
+            "block_id": "0h4AC",
+            "text": {
+              "type": "mrkdwn",
+              "text": ":large_green_circle: *<https://acme.pagerduty.com/incidents/Q0EXAMPLE01|[FIRING] checkout 5xx answers >*",
+              "verbatim": false
+            }
+          },
+          {
+            "type": "section",
+            "block_id": "fjECh",
+            "text": {
+              "type": "mrkdwn",
+              "text": ":tornado: *Urgency:* High\n:globe_with_meridians: *Service:* <https://acme.pagerduty.com/services/P0SHOP1|Shop>",
+              "verbatim": false
+            }
+          },
+          {
+            "type": "actions",
+            "block_id": "actions_{\"incident_id\":\"Q0EXAMPLE01\"}",
+            "elements": [
+              {
+                "type": "button",
+                "action_id": "click_reopen",
+                "text": { "type": "plain_text", "text": ":arrows_counterclockwise: Reopen", "emoji": true }
+              },
+              {
+                "type": "static_select",
+                "action_id": "static_select_more_actions",
+                "placeholder": { "type": "plain_text", "text": "More actions", "emoji": true },
+                "options": [
+                  { "text": { "type": "plain_text", "text": "✍️ Add note", "emoji": true }, "value": "note" }
+                ]
+              }
+            ]
+          }
+        ],
+        "db_message": {},
+        "permalink": "https://acme.slack.com/archives/C0ALERTS1/p1796140533106639?thread_ts=1796140533.106639"
+      },
+      {
+        "iid": "0f6b1c2e-1d6f-4f0a-9a51-3c2b7e1a0002",
+        "team": "T0ACME001",
+        "score": 0,
+        "channel": { "id": "C0RELEASE", "is_channel": true, "is_private": false, "name": "shop-releases" },
+        "type": "message",
+        "user": "U0GITHUB1",
+        "username": "github",
+        "ts": "1796055465.867189",
+        "text": "",
+        "attachments": [
+          {
+            "id": 1,
+            "color": "24292f",
+            "ts": 1796055462,
+            "mrkdwn_in": ["text"],
+            "fallback": "[acme/shop] New release <https://github.com/acme/shop/releases/tag/checkout/v1.6.0|Release - checkout 1.6.0> published by github-actions[bot]",
+            "pretext": "New release published by <https://github.com/apps/github-actions|github-actions[bot]>",
+            "title": "<https://github.com/acme/shop/releases/tag/checkout/v1.6.0|Release - checkout 1.6.0>",
+            "text": "*Added*\n\n• Rate-limit the payment routes (<https://github.com/acme/shop/pull/4397|#4397>)",
+            "footer": "<https://github.com/acme/shop|acme/shop>",
+            "footer_icon": "https://slack.github.com/static/img/favicon-neutral.png"
+          }
+        ],
+        "no_reactions": true,
+        "db_message": {},
+        "permalink": "https://acme.slack.com/archives/C0RELEASE/p1796055465867189"
+      },
+      {
+        "iid": "0f6b1c2e-1d6f-4f0a-9a51-3c2b7e1a0003",
+        "team": "T0ACME001",
+        "score": 0,
+        "channel": { "id": "C0RELEASE", "is_channel": true, "is_private": false, "name": "shop-releases" },
+        "type": "message",
+        "user": "U0GITHUB1",
+        "username": "github",
+        "ts": "1796050583.326739",
+        "text": "",
+        "attachments": [
+          {
+            "id": 1,
+            "color": "a30200",
+            "ts": 1796050580,
+            "mrkdwn_in": ["text"],
+            "callback_id": "workflow_run",
+            "fallback": "[acme/shop] Workflow triggered by <https://github.com/jane|jane>",
+            "pretext": "Workflow was triggered via schedule by <https://github.com/jane|jane>",
+            "title": "<https://github.com/acme/shop/actions/runs/4655/attempts/1| nightly #2792>",
+            "text": "",
+            "fields": [
+              { "title": "*Status*", "value": ":x: Failure", "short": true },
+              { "title": "*Reviewers*", "value": "<@U0JANE001>", "short": true },
+              { "title": "", "value": "", "short": true }
+            ],
+            "actions": [{ "id": "1", "type": "button", "text": "Re-run", "name": "rerun" }],
+            "footer": "acme/shop"
+          }
+        ],
+        "no_reactions": true,
+        "db_message": {},
+        "permalink": "https://acme.slack.com/archives/C0RELEASE/p1796050583326739"
+      },
+      {
+        "iid": "0f6b1c2e-1d6f-4f0a-9a51-3c2b7e1a0004",
+        "team": "T0ACME001",
+        "score": 0,
+        "channel": { "id": "D0JIRA001", "is_im": true, "is_private": true, "name": "U0JIRA001" },
+        "type": "im",
+        "user": "U0JIRA001",
+        "username": "jira cloud",
+        "ts": "1796141038.002200",
+        "text": "",
+        "blocks": [
+          {
+            "type": "section",
+            "block_id": "aB1",
+            "text": {
+              "type": "mrkdwn",
+              "text": "*Sam moved a Bug you are assigned to from `To Do` ⟶ `In Progress`*\n*<https://acme.atlassian.net/browse/SHOP-31?atlOrigin=x&amp;j=1|SHOP-31 Cart total skips the discount>*",
+              "verbatim": false
+            },
+            "accessory": {
+              "type": "overflow",
+              "action_id": "{\"issueId\":\"3340\"}",
+              "options": [{ "text": { "type": "plain_text", "text": "Unwatch", "emoji": true }, "value": "unwatch" }]
+            }
+          },
+          {
+            "type": "context",
+            "block_id": "aB2",
+            "elements": [
+              { "type": "mrkdwn", "text": "Status: *In Progress*", "verbatim": false },
+              { "type": "image", "image_url": "https://acme.example/bug.png", "alt_text": "Bug" },
+              { "type": "mrkdwn", "text": "Type: *Bug*", "verbatim": false }
+            ]
+          },
+          { "type": "actions", "block_id": "aB3", "elements": [] }
+        ],
+        "db_message": {},
+        "permalink": "https://acme.slack.com/archives/D0JIRA001/p1796141038002200"
+      },
+      {
+        "iid": "0f6b1c2e-1d6f-4f0a-9a51-3c2b7e1a0005",
+        "team": "T0ACME001",
+        "score": 0,
+        "channel": { "id": "C0STATUS1", "is_channel": true, "is_private": false, "name": "shop-status" },
+        "type": "message",
+        "user": "U0STATUS1",
+        "username": "instatus",
+        "ts": "1796058360.100100",
+        "text": "",
+        "blocks": [
+          {
+            "type": "header",
+            "block_id": "h1",
+            "text": { "type": "plain_text", "text": "Shop status <internal> & partners", "emoji": true }
+          },
+          {
+            "type": "context",
+            "block_id": "c1",
+            "elements": [{ "type": "mrkdwn", "text": "Shop status · Scheduled maintenance", "verbatim": false }]
+          }
+        ],
+        "attachments": [
+          {
+            "id": 1,
+            "color": "f2c744",
+            "fallback": "🔧 Shop: payment gateway update (Scheduled maintenance)",
+            "blocks": [
+              {
+                "type": "section",
+                "block_id": "s1",
+                "text": { "type": "mrkdwn", "text": "*Payment gateway update*", "verbatim": false },
+                "fields": [
+                  { "type": "mrkdwn", "text": "*Impact:* a few seconds of errors" },
+                  { "type": "plain_text", "text": "Ingestion: unaffected", "emoji": true }
+                ]
+              },
+              { "type": "divider", "block_id": "d1" },
+              { "type": "actions", "block_id": "a1", "elements": [] }
+            ]
+          },
+          { "id": 2, "fallback": "Subscribe to updates" }
+        ],
+        "db_message": {},
+        "permalink": "https://acme.slack.com/archives/C0STATUS1/p1796058360100100"
+      },
+      {
+        "iid": "0f6b1c2e-1d6f-4f0a-9a51-3c2b7e1a0006",
+        "team": "T0ACME001",
+        "score": 0,
+        "channel": { "id": "C0ALERTS1", "is_channel": true, "is_private": true, "name": "shop-alerts" },
+        "type": "message",
+        "user": "U0JANE001",
+        "username": "jane",
+        "ts": "1796142000.000100",
+        "text": "looking at the checkout alert",
+        "blocks": [
+          {
+            "type": "rich_text",
+            "block_id": "r1",
+            "elements": [
+              { "type": "rich_text_section", "elements": [{ "type": "text", "text": "looking at the checkout alert" }] }
+            ]
+          }
+        ],
+        "attachments": [
+          {
+            "id": 1,
+            "fallback": "Runbook: checkout",
+            "title": "Runbook: checkout",
+            "title_link": "https://wiki.acme.example/checkout",
+            "from_url": "https://wiki.acme.example/checkout"
+          }
+        ],
+        "db_message": {},
+        "permalink": "https://acme.slack.com/archives/C0ALERTS1/p1796142000000100?thread_ts=1796140533.106639&cid=C0ALERTS1"
+      }
+    ]
+  }
+}
