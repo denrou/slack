@@ -8,7 +8,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::api::{self, Client};
-use crate::history::{Message, message_from};
+use crate::history::{Message, layout_text, message_from};
 use crate::names::Names;
 use crate::target::parse_permalink;
 use crate::view;
@@ -29,7 +29,8 @@ pub struct Found {
 pub struct Hit {
     pub channel: String,
     /// Its `thread_ts` comes from the permalink: a search match carries
-    /// none of its own.
+    /// none of its own. An app's message, which a match carries without
+    /// its text, takes it from its blocks and attachments (`layout_text`).
     #[serde(flatten)]
     pub message: Message,
     pub permalink: String,
@@ -97,6 +98,12 @@ fn hit_from(raw: &Value) -> Option<Hit> {
     let channel = raw.pointer("/channel/id").and_then(Value::as_str)?;
     let permalink = raw.get("permalink").and_then(Value::as_str)?;
     let mut message = message_from(raw)?;
+    if message.text.is_empty() {
+        message.text = layout_text(raw);
+        message
+            .attachments
+            .retain(|title| !message.text.contains(title.as_str()));
+    }
     message.thread_ts = parse_permalink(permalink).and_then(|link| link.thread_ts);
     Some(Hit {
         channel: channel.to_string(),
@@ -142,6 +149,81 @@ mod tests {
         let dm = &found.hits[1];
         assert_eq!(dm.channel, "D06JANE12");
         assert!(dm.message.thread_ts.is_none());
+    }
+
+    #[test]
+    fn an_apps_match_reads_its_blocks_and_attachments() {
+        let body: Value =
+            serde_json::from_str(include_str!("../tests/fixtures/search_messages.json")).unwrap();
+        let found = parse(&body).unwrap();
+        let hit = |ts: &str| {
+            found
+                .hits
+                .iter()
+                .find(|hit| hit.message.ts == ts)
+                .unwrap_or_else(|| panic!("no match {ts}"))
+                .message
+                .clone()
+        };
+
+        let alert = hit("1796140533.106639");
+        assert_eq!(
+            alert.text,
+            ":large_green_circle: *<https://acme.pagerduty.com/incidents/Q0EXAMPLE01|[FIRING] checkout 5xx answers >*\n\
+             :tornado: *Urgency:* High\n:globe_with_meridians: *Service:* <https://acme.pagerduty.com/services/P0SHOP1|Shop>",
+            "the sections, not the buttons"
+        );
+        assert_eq!(alert.bot.as_deref(), Some("pagerduty eu"));
+
+        let release = hit("1796055465.867189");
+        assert_eq!(
+            release.text,
+            "New release published by <https://github.com/apps/github-actions|github-actions[bot]>\n\
+             <https://github.com/acme/shop/releases/tag/checkout/v1.6.0|Release - checkout 1.6.0>\n\
+             *Added*\n\n• Rate-limit the payment routes (<https://github.com/acme/shop/pull/4397|#4397>)",
+            "pretext, title and text, not the fallback nor the footer"
+        );
+        assert!(
+            release.attachments.is_empty(),
+            "a title the text says is not listed again"
+        );
+
+        let workflow = hit("1796050583.326739");
+        assert_eq!(
+            workflow.text,
+            "Workflow was triggered via schedule by <https://github.com/jane|jane>\n\
+             <https://github.com/acme/shop/actions/runs/4655/attempts/1| nightly #2792>\n\
+             *Status*: :x: Failure\n*Reviewers*: <@U0JANE001>",
+            "fields as title and value, an empty one dropped"
+        );
+        assert!(workflow.mentions("U0JANE001"));
+
+        let jira = hit("1796141038.002200");
+        assert_eq!(
+            jira.text,
+            "*Sam moved a Bug you are assigned to from `To Do` ⟶ `In Progress`*\n\
+             *<https://acme.atlassian.net/browse/SHOP-31?atlOrigin=x&amp;j=1|SHOP-31 Cart total skips the discount>*\n\
+             Status: *In Progress*  Type: *Bug*",
+            "a context on one line, without its images or the section's menu"
+        );
+
+        let status = hit("1796058360.100100");
+        assert_eq!(
+            status.text,
+            "Shop status &lt;internal&gt; &amp; partners\n\
+             Shop status · Scheduled maintenance\n\
+             *Payment gateway update*\n*Impact:* a few seconds of errors\nIngestion: unaffected\n\
+             Subscribe to updates",
+            "plain text escaped, an attachment's blocks, a fallback when nothing else reads"
+        );
+
+        let person = hit("1796142000.000100");
+        assert_eq!(person.text, "looking at the checkout alert");
+        assert_eq!(
+            person.attachments,
+            ["Runbook: checkout"],
+            "a message with a text keeps it and its attachments"
+        );
     }
 
     #[test]

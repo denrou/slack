@@ -218,6 +218,95 @@ pub fn message_from(raw: &Value) -> Option<Message> {
     })
 }
 
+/// What a message's blocks, then its attachments, show, as Slack markup,
+/// one line or more each. `search.messages` leaves out the text an app
+/// posts with them, which `conversations.history` keeps, so this stands in
+/// for it in a match. Buttons, menus and images are left out: they are not
+/// what the message says.
+pub(crate) fn layout_text(raw: &Value) -> String {
+    let mut lines = blocks_lines(raw);
+    for attachment in items(raw, "attachments") {
+        lines.extend(attachment_lines(attachment));
+    }
+    lines.join("\n")
+}
+
+fn items<'a>(raw: &'a Value, name: &str) -> impl Iterator<Item = &'a Value> {
+    raw.get(name)
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+}
+
+fn blocks_lines(raw: &Value) -> Vec<String> {
+    items(raw, "blocks")
+        .filter_map(|block| {
+            let text = block.get("text").and_then(text_object);
+            let parts: Vec<String> = match block.get("type").and_then(Value::as_str)? {
+                "header" => text.into_iter().collect(),
+                "section" => text
+                    .into_iter()
+                    .chain(items(block, "fields").filter_map(text_object))
+                    .collect(),
+                // Side by side in Slack, so on one line.
+                "context" => vec![
+                    items(block, "elements")
+                        .filter_map(text_object)
+                        .collect::<Vec<_>>()
+                        .join("  "),
+                ],
+                _ => return None,
+            };
+            Some(parts.join("\n")).filter(|line| !line.is_empty())
+        })
+        .collect()
+}
+
+/// A block's text object as markup: `mrkdwn` as Slack keeps it, already
+/// escaped; `plain_text` shows as typed, so its `&`, `<` and `>` are
+/// escaped here.
+fn text_object(object: &Value) -> Option<String> {
+    let text = object
+        .get("text")
+        .and_then(Value::as_str)
+        .filter(|text| !text.is_empty())?;
+    Some(match object.get("type").and_then(Value::as_str) {
+        Some("plain_text") => text
+            .replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;"),
+        _ => text.to_string(),
+    })
+}
+
+/// An attachment's parts in the order Slack draws them, its footer left
+/// out; its `fallback` only when nothing else reads, since GitHub's names
+/// neither the pull request merged nor how a workflow ended.
+fn attachment_lines(attachment: &Value) -> Vec<String> {
+    let string = |raw: &Value, name: &str| {
+        raw.get(name)
+            .and_then(Value::as_str)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string)
+    };
+    let mut lines: Vec<String> = ["pretext", "author_name", "title", "text"]
+        .iter()
+        .filter_map(|name| string(attachment, name))
+        .collect();
+    lines.extend(items(attachment, "fields").filter_map(|field| {
+        let value = string(field, "value")?;
+        Some(match string(field, "title") {
+            Some(title) => format!("{title}: {value}"),
+            None => value,
+        })
+    }));
+    lines.extend(blocks_lines(attachment));
+    if lines.is_empty() {
+        lines.extend(string(attachment, "fallback"));
+    }
+    lines
+}
+
 fn reaction_from(raw: &Value) -> Option<Reaction> {
     let users: Vec<String> = raw
         .get("users")
