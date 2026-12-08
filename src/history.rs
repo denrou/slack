@@ -188,10 +188,12 @@ pub fn message_from(raw: &Value) -> Option<Message> {
             })
             .unwrap_or_default()
     };
-    let text = string("text").unwrap_or_default();
+    let text = string("text")
+        .filter(|text| !text.is_empty())
+        .unwrap_or_else(|| layout_text(raw));
     let attachments = titles("attachments", &["title"])
         .into_iter()
-        .filter(|title| *title != text)
+        .filter(|title| !text.contains(title.as_str()))
         .collect();
     Some(Message {
         ts,
@@ -220,11 +222,11 @@ pub fn message_from(raw: &Value) -> Option<Message> {
 }
 
 /// What a message's blocks, then its attachments, show, as Slack markup,
-/// one line or more each. `search.messages` leaves out the text an app
-/// posts with them, which `conversations.history` keeps, so this stands in
-/// for it in a match. Buttons, menus and images are left out: they are not
-/// what the message says.
-pub(crate) fn layout_text(raw: &Value) -> String {
+/// one line or more each, standing in for an empty text: an app that posts
+/// an attachment sends none (GitHub's releases and pull requests), and
+/// `search.messages` drops the one an app sends with its blocks. Buttons,
+/// menus and images are left out: they are not what the message says.
+fn layout_text(raw: &Value) -> String {
     let mut lines = blocks_lines(raw);
     lines.extend(items(raw, "attachments").flat_map(attachment_lines));
     // Slack shows an attachment's `fallback` only where it cannot draw the
@@ -494,6 +496,48 @@ mod tests {
         });
         assert_eq!(layout_text(&beside), "checkout 5xx");
         assert_eq!(layout_text(&json!({"text": ""})), "");
+    }
+
+    #[test]
+    fn an_apps_empty_text_reads_its_attachments_and_its_own_text_stays() {
+        let unread = parse(
+            &json!({"ok": true, "messages": [
+                {"ts": "1796055465.867189", "bot_id": "B1", "bot_profile": {"name": "GitHub"}, "text": "",
+                 "attachments": [{"fallback": "[acme/shop] New release published by github-actions[bot]",
+                     "pretext": "New release published by <https://github.com/apps/github-actions|github-actions[bot]>",
+                     "title": "Release - checkout 1.6.0",
+                     "title_link": "https://github.com/acme/shop/releases/tag/checkout/v1.6.0",
+                     "text": "*Added*\n• Rate-limit the payment routes", "footer": "<https://github.com/acme/shop|acme/shop>"}]},
+                {"ts": "1796055500.000100", "bot_id": "B2", "bot_profile": {"name": "pagerduty"},
+                 "text": "Resolved: <https://acme.pagerduty.com/incidents/Q1|checkout 5xx>",
+                 "blocks": [{"type": "section", "text": {"type": "mrkdwn", "text": "*Resolved* checkout 5xx"}}],
+                 "attachments": [{"title": "checkout 5xx"}, {"title": "Runbook"}]}
+            ]}),
+            None,
+        )
+        .unwrap();
+        let [release, alert] = unread.messages.as_slice() else {
+            panic!("two messages: {:?}", unread.messages);
+        };
+        assert_eq!(
+            release.text,
+            "New release published by <https://github.com/apps/github-actions|github-actions[bot]>\n\
+             <https://github.com/acme/shop/releases/tag/checkout/v1.6.0|Release - checkout 1.6.0>\n\
+             *Added*\n• Rate-limit the payment routes",
+            "the attachment as Slack draws it, not its title alone"
+        );
+        assert!(
+            serde_json::to_value(release)
+                .unwrap()
+                .get("attachments")
+                .is_none(),
+            "a title the text says is not listed again"
+        );
+        assert_eq!(
+            alert.text, "Resolved: <https://acme.pagerduty.com/incidents/Q1|checkout 5xx>",
+            "the app's own text, not its blocks"
+        );
+        assert_eq!(alert.attachments, ["Runbook"]);
     }
 
     #[test]
