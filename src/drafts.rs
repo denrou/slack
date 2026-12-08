@@ -418,7 +418,13 @@ fn parse_mine(
                     .and_then(Value::as_str)
                     .map(str::to_string),
                 ts: message.ts,
-                text: message.text,
+                // What you typed: a text built from an attachment (a
+                // forward) is someone else's words.
+                text: raw
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string(),
             })
         })
         .collect();
@@ -703,6 +709,8 @@ mod tests {
     #[test]
     fn only_your_messages_in_the_place_count() {
         let body = json!({"has_more": true, "messages": [
+            {"ts": "31.0", "user": "UME", "text": "",
+             "attachments": [{"is_share": true, "author_name": "Bob", "text": "not mine"}]},
             {"ts": "30.0", "user": "UME", "text": "third"},
             {"ts": "20.0", "user": "UME", "text": "a reply too", "thread_ts": "10.0", "subtype": "thread_broadcast"},
             {"ts": "15.0", "user": "UME", "text": "joined", "subtype": "channel_join"},
@@ -714,8 +722,9 @@ mod tests {
         let expected = vec![
             mine("11.0", "first", Some("id-1")),
             mine("30.0", "third", None),
+            mine("31.0", "", None),
         ];
-        assert_eq!(found, expected);
+        assert_eq!(found, expected, "a forward is not your words");
 
         let body = json!({"has_more": true, "messages": [
             {"ts": "10.0", "user": "UME", "text": "the root", "thread_ts": "10.0"},

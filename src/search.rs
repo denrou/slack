@@ -8,7 +8,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::api::{self, Client};
-use crate::history::{Message, layout_text, message_from};
+use crate::history::{Message, message_from};
 use crate::names::Names;
 use crate::target::parse_permalink;
 use crate::view;
@@ -30,7 +30,7 @@ pub struct Hit {
     pub channel: String,
     /// Its `thread_ts` comes from the permalink: a search match carries
     /// none of its own. An app's message, which a match carries without
-    /// its text, takes it from its blocks and attachments (`layout_text`).
+    /// its text, takes it from its blocks and attachments, as in history.
     #[serde(flatten)]
     pub message: Message,
     pub permalink: String,
@@ -98,12 +98,6 @@ fn hit_from(raw: &Value) -> Option<Hit> {
     let channel = raw.pointer("/channel/id").and_then(Value::as_str)?;
     let permalink = raw.get("permalink").and_then(Value::as_str)?;
     let mut message = message_from(raw)?;
-    if message.text.is_empty() {
-        message.text = layout_text(raw);
-        message
-            .attachments
-            .retain(|title| !message.text.contains(title.as_str()));
-    }
     message.thread_ts = parse_permalink(permalink).and_then(|link| link.thread_ts);
     Some(Hit {
         channel: channel.to_string(),

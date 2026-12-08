@@ -188,11 +188,15 @@ pub fn message_from(raw: &Value) -> Option<Message> {
             })
             .unwrap_or_default()
     };
-    let text = string("text").unwrap_or_default();
-    let attachments = titles("attachments", &["title"])
-        .into_iter()
-        .filter(|title| *title != text)
-        .collect();
+    let titles = titles("attachments", &["title"]);
+    let (text, attachments) = match string("text").filter(|text| !text.is_empty()) {
+        Some(text) => {
+            let titles = titles.into_iter().filter(|title| *title != text).collect();
+            (text, titles)
+        }
+        // Built from the attachments, it says every title already.
+        None => (layout_text(raw), Vec::new()),
+    };
     Some(Message {
         ts,
         user: string("user"),
@@ -220,13 +224,21 @@ pub fn message_from(raw: &Value) -> Option<Message> {
 }
 
 /// What a message's blocks, then its attachments, show, as Slack markup,
-/// one line or more each. `search.messages` leaves out the text an app
-/// posts with them, which `conversations.history` keeps, so this stands in
-/// for it in a match. Buttons, menus and images are left out: they are not
-/// what the message says.
-pub(crate) fn layout_text(raw: &Value) -> String {
+/// one line or more each, standing in for an empty text: an app that posts
+/// an attachment sends none (GitHub's releases and pull requests), and
+/// `search.messages` drops the one an app sends with its blocks. Buttons,
+/// menus and images are left out: they are not what the message says.
+fn layout_text(raw: &Value) -> String {
     let mut lines = blocks_lines(raw);
-    lines.extend(items(raw, "attachments").flat_map(attachment_lines));
+    lines.extend(items(raw, "attachments").flat_map(|attachment| {
+        let lines = attachment_lines(attachment);
+        // A forwarded or linked message is someone else's words, quoted
+        // as Slack draws its card, so it never reads as the poster's own.
+        let quoted = ["is_msg_unfurl", "is_share"]
+            .iter()
+            .any(|flag| attachment.get(flag).and_then(Value::as_bool) == Some(true));
+        if quoted { quote(&lines) } else { lines }
+    }));
     // Slack shows an attachment's `fallback` only where it cannot draw the
     // attachment, so it stands in only when nothing else reads; GitHub's
     // names neither the pull request merged nor how a workflow ended.
@@ -310,6 +322,15 @@ fn attachment_lines(attachment: &Value) -> Vec<String> {
     }));
     lines.extend(blocks_lines(attachment));
     lines
+}
+
+/// Every line as a Slack quote, a line break inside one included.
+fn quote(lines: &[String]) -> Vec<String> {
+    lines
+        .iter()
+        .flat_map(|line| line.split('\n'))
+        .map(|line| format!("&gt; {line}"))
+        .collect()
 }
 
 fn non_empty(raw: &Value, name: &str) -> Option<String> {
@@ -494,6 +515,61 @@ mod tests {
         });
         assert_eq!(layout_text(&beside), "checkout 5xx");
         assert_eq!(layout_text(&json!({"text": ""})), "");
+    }
+
+    #[test]
+    fn an_apps_empty_text_reads_its_attachments_and_its_own_text_stays() {
+        let unread = parse(
+            &json!({"ok": true, "messages": [
+                {"ts": "1796055465.867189", "bot_id": "B1", "bot_profile": {"name": "GitHub"}, "text": "",
+                 "attachments": [{"fallback": "[acme/shop] New release published by github-actions[bot]",
+                     "pretext": "New release published by <https://github.com/apps/github-actions|github-actions[bot]>",
+                     "title": "Release - checkout 1.6.0",
+                     "title_link": "https://github.com/acme/shop/releases/tag/checkout/v1.6.0",
+                     "text": "*Added*\n• Rate-limit the payment routes", "footer": "<https://github.com/acme/shop|acme/shop>"}]},
+                {"ts": "1796055500.000100", "bot_id": "B2", "bot_profile": {"name": "pagerduty"},
+                 "text": "Resolved: <https://acme.pagerduty.com/incidents/Q1|checkout 5xx>",
+                 "blocks": [{"type": "section", "text": {"type": "mrkdwn", "text": "*Resolved* checkout 5xx"}}],
+                 "attachments": [{"title": "checkout 5xx"}, {"title": "Runbook"}]},
+                {"ts": "1796055600.000100", "user": "U1", "text": "",
+                 "attachments": [{"is_msg_unfurl": true, "is_share": true, "author_id": "U9", "author_name": "Bob Smith",
+                     "text": "please look at\n<https://github.com/acme/shop/pull/7>", "footer": "Posted in #dev",
+                     "fallback": "[December 1st] Bob Smith: please look at"}]}
+            ]}),
+            None,
+        )
+        .unwrap();
+        let [release, alert, forward] = unread.messages.as_slice() else {
+            panic!("three messages: {:?}", unread.messages);
+        };
+        assert_eq!(
+            release.text,
+            "New release published by <https://github.com/apps/github-actions|github-actions[bot]>\n\
+             <https://github.com/acme/shop/releases/tag/checkout/v1.6.0|Release - checkout 1.6.0>\n\
+             *Added*\n• Rate-limit the payment routes",
+            "the attachment as Slack draws it, not its title alone"
+        );
+        assert!(
+            serde_json::to_value(release)
+                .unwrap()
+                .get("attachments")
+                .is_none(),
+            "a title the text says is not listed again"
+        );
+        assert_eq!(
+            alert.text, "Resolved: <https://acme.pagerduty.com/incidents/Q1|checkout 5xx>",
+            "the app's own text, not its blocks"
+        );
+        assert_eq!(
+            alert.attachments,
+            ["checkout 5xx", "Runbook"],
+            "an own text drops a title only when it is that title"
+        );
+        assert_eq!(
+            forward.text,
+            "&gt; Bob Smith\n&gt; please look at\n&gt; <https://github.com/acme/shop/pull/7>",
+            "a forwarded message quoted, never the poster's own words"
+        );
     }
 
     #[test]
