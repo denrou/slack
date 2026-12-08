@@ -188,13 +188,15 @@ pub fn message_from(raw: &Value) -> Option<Message> {
             })
             .unwrap_or_default()
     };
-    let text = string("text")
-        .filter(|text| !text.is_empty())
-        .unwrap_or_else(|| layout_text(raw));
-    let attachments = titles("attachments", &["title"])
-        .into_iter()
-        .filter(|title| !text.contains(title.as_str()))
-        .collect();
+    let titles = titles("attachments", &["title"]);
+    let (text, attachments) = match string("text").filter(|text| !text.is_empty()) {
+        Some(text) => {
+            let titles = titles.into_iter().filter(|title| *title != text).collect();
+            (text, titles)
+        }
+        // Built from the attachments, it says every title already.
+        None => (layout_text(raw), Vec::new()),
+    };
     Some(Message {
         ts,
         user: string("user"),
@@ -228,7 +230,15 @@ pub fn message_from(raw: &Value) -> Option<Message> {
 /// menus and images are left out: they are not what the message says.
 fn layout_text(raw: &Value) -> String {
     let mut lines = blocks_lines(raw);
-    lines.extend(items(raw, "attachments").flat_map(attachment_lines));
+    lines.extend(items(raw, "attachments").flat_map(|attachment| {
+        let lines = attachment_lines(attachment);
+        // A forwarded or linked message is someone else's words, quoted
+        // as Slack draws its card, so it never reads as the poster's own.
+        let quoted = ["is_msg_unfurl", "is_share"]
+            .iter()
+            .any(|flag| attachment.get(flag).and_then(Value::as_bool) == Some(true));
+        if quoted { quote(&lines) } else { lines }
+    }));
     // Slack shows an attachment's `fallback` only where it cannot draw the
     // attachment, so it stands in only when nothing else reads; GitHub's
     // names neither the pull request merged nor how a workflow ended.
@@ -312,6 +322,15 @@ fn attachment_lines(attachment: &Value) -> Vec<String> {
     }));
     lines.extend(blocks_lines(attachment));
     lines
+}
+
+/// Every line as a Slack quote, a line break inside one included.
+fn quote(lines: &[String]) -> Vec<String> {
+    lines
+        .iter()
+        .flat_map(|line| line.split('\n'))
+        .map(|line| format!("&gt; {line}"))
+        .collect()
 }
 
 fn non_empty(raw: &Value, name: &str) -> Option<String> {
@@ -511,13 +530,17 @@ mod tests {
                 {"ts": "1796055500.000100", "bot_id": "B2", "bot_profile": {"name": "pagerduty"},
                  "text": "Resolved: <https://acme.pagerduty.com/incidents/Q1|checkout 5xx>",
                  "blocks": [{"type": "section", "text": {"type": "mrkdwn", "text": "*Resolved* checkout 5xx"}}],
-                 "attachments": [{"title": "checkout 5xx"}, {"title": "Runbook"}]}
+                 "attachments": [{"title": "checkout 5xx"}, {"title": "Runbook"}]},
+                {"ts": "1796055600.000100", "user": "U1", "text": "",
+                 "attachments": [{"is_msg_unfurl": true, "is_share": true, "author_id": "U9", "author_name": "Bob Smith",
+                     "text": "please look at\n<https://github.com/acme/shop/pull/7>", "footer": "Posted in #dev",
+                     "fallback": "[December 1st] Bob Smith: please look at"}]}
             ]}),
             None,
         )
         .unwrap();
-        let [release, alert] = unread.messages.as_slice() else {
-            panic!("two messages: {:?}", unread.messages);
+        let [release, alert, forward] = unread.messages.as_slice() else {
+            panic!("three messages: {:?}", unread.messages);
         };
         assert_eq!(
             release.text,
@@ -537,7 +560,16 @@ mod tests {
             alert.text, "Resolved: <https://acme.pagerduty.com/incidents/Q1|checkout 5xx>",
             "the app's own text, not its blocks"
         );
-        assert_eq!(alert.attachments, ["Runbook"]);
+        assert_eq!(
+            alert.attachments,
+            ["checkout 5xx", "Runbook"],
+            "an own text drops a title only when it is that title"
+        );
+        assert_eq!(
+            forward.text,
+            "&gt; Bob Smith\n&gt; please look at\n&gt; <https://github.com/acme/shop/pull/7>",
+            "a forwarded message quoted, never the poster's own words"
+        );
     }
 
     #[test]
