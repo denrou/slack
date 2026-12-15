@@ -7,6 +7,7 @@ mod auth;
 mod commands;
 mod counts;
 mod directory;
+mod download;
 mod drafts;
 mod emoji;
 mod history;
@@ -155,6 +156,17 @@ enum Command {
         #[arg(long)]
         no_color: bool,
     },
+    /// Save the files posted with a message
+    Download {
+        /// A permalink, a thread number from the last output (its first message), or `#channel`, `@person`, a conversation id with --ts
+        message: String,
+        /// The message's ts, in the conversation given
+        #[arg(long)]
+        ts: Option<String>,
+        /// The folder to save them in, created when missing
+        #[arg(short, long, default_value = ".")]
+        dir: PathBuf,
+    },
     /// List the channels and group messages you are in
     Channels {
         /// Only those whose name contains these words
@@ -296,6 +308,9 @@ fn main() -> ExitCode {
             json,
             no_color,
         }) => commands::thread(&thread, json, no_color),
+        Some(Command::Download { message, ts, dir }) => {
+            commands::download(&message, ts.as_deref(), &dir)
+        }
         Some(Command::Channels { filter, json }) => commands::channels(&filter.join(" "), json),
         Some(Command::People { filter, json }) => commands::people(&filter.join(" "), json),
         Some(Command::Who { targets, json }) => commands::who(&targets, json),

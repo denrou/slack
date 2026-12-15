@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeSet, HashSet};
 use std::io::{self, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -21,8 +21,8 @@ use crate::style::Style;
 use crate::target::parse_permalink;
 use crate::view::{MessageList, Refs, Scope};
 use crate::{
-    about, counts, directory, drafts, history, lastview, mrkdwn, par, react, read, replies, search,
-    send, status, target, upload, view, when,
+    about, counts, directory, download, drafts, history, lastview, mrkdwn, par, react, read,
+    replies, search, send, status, target, upload, view, when,
 };
 
 pub fn unreads(json: bool, no_color: bool) -> Result<()> {
@@ -185,6 +185,15 @@ pub fn status(
     });
     println!("Status set: {}", set.describe(&now));
     Ok(())
+}
+
+pub fn download(message: &str, ts: Option<&str>, dir: &Path) -> Result<()> {
+    let store = Workspaces::load()?;
+    let (team_id, workspace) = store.default_workspace()?;
+    let mut names = Names::load();
+    let result = download::run(&workspace.client(), &mut names, team_id, message, ts, dir);
+    names.save();
+    result
 }
 
 pub fn thread(spec: &str, json: bool, no_color: bool) -> Result<()> {

@@ -1,6 +1,6 @@
 # slack
 
-Slack from the terminal: `slack` prints what needs you, `slack --count` gives a status bar one number, `slack send` answers, `slack react` puts an emoji on a message, `slack read` marks as read, `slack status` sets your status, `slack show` reads any conversation, `slack search` finds a message, `slack who` says who is around, `slack watch` hands the messages aimed at you to a command of yours, `slack drafts` sets the drafts saved from here beside what you sent. No Slack app and no admin approval: the CLI reuses the session of a browser you sign into once, the way [slackcli](https://github.com/shaharia-lab/slackcli) does.
+Slack from the terminal: `slack` prints what needs you, `slack --count` gives a status bar one number, `slack send` answers, `slack react` puts an emoji on a message, `slack read` marks as read, `slack status` sets your status, `slack show` reads any conversation, `slack search` finds a message, `slack download` saves the files posted with one, `slack who` says who is around, `slack watch` hands the messages aimed at you to a command of yours, `slack drafts` sets the drafts saved from here beside what you sent. No Slack app and no admin approval: the CLI reuses the session of a browser you sign into once, the way [slackcli](https://github.com/shaharia-lab/slackcli) does.
 
 Early days, but every command below works.
 
@@ -48,6 +48,7 @@ slack show '#dev-team'          # the last 20 messages of a channel, read or not
 slack show @jane -n 50          # ...or of a direct message, 50 of them
 slack search deploy failed      # the 20 newest messages that match, anywhere
 slack search 'in:#sre from:@jane after:2026-10-01' --json   # Slack's operators, as data
+slack download <permalink>      # save the files posted with that message here, or in --dir
 
 slack send '#sre-alerts' "on it"                    # post to a channel
 slack send @jane "merci !"                          # ...or a DM
@@ -79,6 +80,8 @@ The view stops at what is unread. `slack show '#dev-team'` prints the last 20 me
 
 To find the name, `slack channels` lists the channels and group messages you are in, with `private`, `muted` and `unread` where they apply, and `slack people` lists the people you have a direct message with. Both take words to match: `slack channels sre`, `slack people jane doe`. For people, a filter searches the whole workspace directory (handle, name, title), not only your direct messages. `--json` on any of the three gives the data.
 
+A file posted with a message shows as its title. `slack download <permalink>` saves the files of that message in the current folder, or in `--dir <folder>`, created when missing, and prints the path of each; a thread number names the thread's first message, and `slack download '#sre' --ts <ts>` a message from the JSON. Two files of the same name in the message are saved as `image.png` and `image (2).png`. A file already in the folder is never replaced: the run stops before downloading anything. A file deleted, hidden by the workspace's plan or stored outside Slack (Google Drive) is named with the reason, and the run fails once the others are saved. The copies are readable by you alone (mode `0600`) and, on macOS, marked as downloaded, as a browser marks them, so the system asks before opening anything that would run.
+
 ## Who is around
 
 `slack who @jane @bob` says, for each person, whether they are at their screen (`●` active, `○` away, Slack's green dot), their status with its emoji and when it ends, their clock when it is not yours (`16:00 in Brussels`), and until when their notifications are paused, so you know before you write whether they will see it now. `slack who '#sre'` does the same for a channel's members, bots left out, up to 50; without arguments, it is the people of the direct messages you visited last. The ones there come first. Slack keeps no history of this, so it is now or nothing. `--json` gives `presence`, `status` (`emoji`, `text`, `expires`), `tz`, `local_time` and `notifications_paused_until` for each.
@@ -95,7 +98,7 @@ note = "One summary rather than several messages."
 
 ## Search
 
-`slack search <query>` asks Slack's own search and prints the newest matches first, 20 of them (`-n 100` at most), each under its conversation with its author, its time and its permalink, which `slack thread` and `slack send` take. The query is Slack's: `in:#channel`, `from:@person`, `before:`, `after:`, `on:`, `has:link` work as in the app. A line on stderr says how many matched beyond those shown, so a pipe gets the matches alone; `--json` gives `query`, `total` and `matches` (each a message with `channel`, `name` and `permalink`). An app's message (an alert, a GitHub or Jira notification) shows what its blocks and attachments say, since Slack's search leaves out the text the app sent with them.
+`slack search <query>` asks Slack's own search and prints the newest matches first, 20 of them (`-n 100` at most), each under its conversation with its author, its time and its permalink, which `slack thread` and `slack send` take. The query is Slack's: `in:#channel`, `from:@person`, `before:`, `after:`, `on:`, `has:link`, `has:file` work as in the app. A line on stderr says how many matched beyond those shown, so a pipe gets the matches alone; `--json` gives `query`, `total` and `matches` (each a message with `channel`, `name` and `permalink`). An app's message (an alert, a GitHub or Jira notification) shows what its blocks and attachments say, since Slack's search leaves out the text the app sent with them.
 
 ## Sending
 

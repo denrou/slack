@@ -3,7 +3,7 @@
 //! the body and the `xoxd` session cookie. Commands never see the headers.
 
 use std::fs::File;
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::time::Duration;
 
@@ -45,10 +45,13 @@ const USER_AGENT: &str = concat!(
     ")"
 );
 const TIMEOUT: Duration = Duration::from_secs(30);
+/// Slack's own limit for one file: a download that runs past it is not
+/// the file, and is stopped before it fills the disk.
+const MAX_FILE: u64 = 1 << 30;
 /// A file's bytes take longer than an API call: ten minutes, and the time
 /// its length takes at 100 kB a second, so a large file on a slow line
 /// still ends and a stalled one does not hang for good.
-fn upload_timeout(length: u64) -> Duration {
+fn transfer_timeout(length: u64) -> Duration {
     Duration::from_secs(600 + length / 100_000)
 }
 const RATE_LIMIT_RETRIES: u32 = 2;
@@ -77,6 +80,8 @@ pub enum Error {
     /// Never the URL: it is the leave to write the file.
     #[error("the upload failed: {reason}")]
     Upload { reason: String },
+    #[error("the download failed: {reason}")]
+    Download { reason: String },
 }
 
 /// Slack's real-time socket, as `Client::socket` opens it.
@@ -258,18 +263,70 @@ impl Client {
             .agent
             .post(url)
             .config()
-            .timeout_global(Some(upload_timeout(length)))
+            .timeout_global(Some(transfer_timeout(length)))
             .max_redirects(0)
             .max_redirects_will_error(false)
             .build()
             .header("User-Agent", USER_AGENT)
             .content_type("application/octet-stream")
             .send(file)
-            .map_err(|err| upload_error(upload_reason(&err)))?;
+            .map_err(|err| upload_error(transfer_reason(&err)))?;
         match response.status().as_u16() {
             200 => Ok(()),
             status => Err(upload_error(format!("HTTP {status}"))),
         }
+    }
+
+    /// Writes the file at `url`, one of Slack's `url_private` links, to
+    /// `sink`, and returns how many bytes came. The session cookie goes
+    /// with the request, as the browser sends it, so the gate is the
+    /// workspace one (`files.slack.com` passes it, `app.slack.com` does
+    /// not), and the token does not. No redirect is followed: Slack
+    /// answers a dead session with one to its sign-in page, and the
+    /// cookie would go along to a host the gate never saw. `length` is
+    /// the size Slack gives for the file, for the time allowed; `page`
+    /// says the file is itself a web page, which is otherwise what a dead
+    /// session gets instead of it.
+    pub fn download(
+        &self,
+        url: &str,
+        length: u64,
+        page: bool,
+        sink: &mut dyn Write,
+    ) -> Result<u64, Error> {
+        let download_error = |reason: String| Error::Download { reason };
+        if !capture::is_slack_workspace_url(url) {
+            return Err(download_error("a link outside slack.com".to_string()));
+        }
+        let mut response = self
+            .agent
+            .get(url)
+            .config()
+            .timeout_global(Some(transfer_timeout(length)))
+            .max_redirects(0)
+            .max_redirects_will_error(false)
+            .build()
+            .header("Cookie", &self.cookie)
+            .header("User-Agent", USER_AGENT)
+            .call()
+            .map_err(|err| download_error(transfer_reason(&err)))?;
+        let expired = "which usually means the session expired (`slack whoami` checks it)";
+        match response.status().as_u16() {
+            200..300 => {}
+            300..400 => {
+                return Err(download_error(format!(
+                    "Slack sent it elsewhere, {expired}"
+                )));
+            }
+            status => return Err(download_error(format!("HTTP {status}"))),
+        }
+        if !page && response.body().mime_type() == Some("text/html") {
+            return Err(download_error(format!(
+                "a web page came instead of the file, {expired}"
+            )));
+        }
+        let mut body = response.body_mut().with_config().limit(MAX_FILE).reader();
+        std::io::copy(&mut body, sink).map_err(|err| download_error(format!("it broke off: {err}")))
     }
 
     pub fn auth_test(&self) -> Result<Identity, Error> {
@@ -293,8 +350,8 @@ impl Client {
     }
 }
 
-/// Why the bytes did not go, without the URL ureq may quote.
-fn upload_reason(err: &ureq::Error) -> String {
+/// Why the bytes did not travel, without the URL ureq may quote.
+fn transfer_reason(err: &ureq::Error) -> String {
     match err {
         ureq::Error::Io(err) => err.to_string(),
         ureq::Error::Timeout(_) => "it timed out".to_string(),
@@ -366,15 +423,15 @@ mod tests {
     }
 
     #[test]
-    fn an_upload_error_never_quotes_the_url() {
+    fn a_transfer_error_never_quotes_the_url() {
         let err = ureq::Error::BadUri("https://files.slack.com/upload/v1/secret".to_string());
-        assert_eq!(upload_reason(&err), "the request could not be sent");
+        assert_eq!(transfer_reason(&err), "the request could not be sent");
     }
 
     #[test]
     fn a_larger_file_gets_more_time() {
-        assert_eq!(upload_timeout(500_000), Duration::from_secs(605));
-        assert_eq!(upload_timeout(1 << 30), Duration::from_secs(11_337));
+        assert_eq!(transfer_timeout(500_000), Duration::from_secs(605));
+        assert_eq!(transfer_timeout(1 << 30), Duration::from_secs(11_337));
     }
 
     #[test]
@@ -392,6 +449,31 @@ mod tests {
             .upload("https://files.slack.com.evil.net/upload/v1/x", &file)
             .unwrap_err();
         assert!(matches!(err, Error::Upload { reason } if reason.contains("outside slack.com")));
+    }
+
+    #[test]
+    fn a_download_takes_the_cookie_to_a_workspace_host_only() {
+        let client = Client::new(
+            "https://t.slack.com",
+            &Credentials {
+                xoxc: "xoxc-test",
+                xoxd: "xoxd-test",
+            },
+        );
+        // Refused at the gate, before any connection.
+        for url in [
+            "https://files.slack.com.evil.net/files-pri/T1-F1/x.png",
+            "https://app.slack.com/files-pri/T1-F1/x.png",
+            "http://files.slack.com/files-pri/T1-F1/x.png",
+        ] {
+            let err = client
+                .download(url, 10, false, &mut Vec::new())
+                .unwrap_err();
+            assert!(
+                matches!(&err, Error::Download { reason } if reason.contains("outside slack.com")),
+                "{url}: {err}"
+            );
+        }
     }
 
     #[test]
