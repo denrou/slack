@@ -66,7 +66,8 @@ pub fn run(
         }
     }
     fs::create_dir_all(dir).with_context(|| format!("could not create {}", dir.display()))?;
-    let mut failed = Vec::new();
+    let total = posted.len();
+    let mut failed = 0;
     for (file, path) in posted.iter().zip(&paths) {
         let saved = match &file.source {
             Ok(source) => save(client, source, path),
@@ -74,18 +75,21 @@ pub fn run(
         };
         match saved {
             Ok(()) => println!("{}", path.display()),
-            Err(err) => failed.push(err.context(format!("could not save {}", file.name))),
+            Err(err) => {
+                let err = err.context(format!("could not save {}", file.name));
+                if total == 1 {
+                    return Err(err);
+                }
+                // Each one said as it fails: the final error only counts.
+                crate::warn::warn(format!("{err:#}"));
+                failed += 1;
+            }
         }
     }
-    let total = posted.len();
-    match failed.len() {
-        0 => Ok(()),
-        1 if total == 1 => Err(failed.remove(0)),
-        count => {
-            let first = failed.remove(0);
-            Err(first.context(format!("{count} of the {total} files were not saved")))
-        }
+    if failed > 0 {
+        bail!("{failed} of the {total} files were not saved");
     }
+    Ok(())
 }
 
 /// The message at `ts`, which may be a thread's root, a reply or neither.
@@ -193,25 +197,39 @@ fn numbered(name: &str, n: u32) -> String {
     }
 }
 
-/// The name as one path component, never a hidden file: whoever posted
-/// the file chose it, so it must not climb out of the folder.
+/// The name as one path component, never a hidden file, and drawn as it
+/// is: whoever posted the file chose it, so it must not climb out of the
+/// folder nor show another extension than its own.
 fn safe_name(name: &str) -> String {
     let name: String = name
         .chars()
         .map(|c| {
-            if c == '/' || c == '\\' || c.is_control() {
+            if c == '/' || c == '\\' || c.is_control() || redraws(c) {
                 '_'
             } else {
                 c
             }
         })
         .collect();
-    let name = name.trim_start_matches('.').trim();
+    // Spaces and dots together: ` .envrc` is a hidden file once trimmed.
+    let name = name
+        .trim_start_matches(|c: char| c == '.' || c.is_whitespace())
+        .trim_end();
     if name.is_empty() {
         "file".to_string()
     } else {
         name.to_string()
     }
+}
+
+/// The bidi overrides and isolates and the zero-width marks, which change
+/// how the rest of a name is drawn: `invoice\u{202E}fdp.exe` shows as a PDF.
+/// Not U+202F, the narrow space macOS puts before PM in a screenshot's name.
+fn redraws(c: char) -> bool {
+    matches!(
+        c,
+        '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}'
+    )
 }
 
 fn exists(path: &Path) -> bool {
@@ -375,6 +393,14 @@ mod tests {
         assert_eq!(safe_name("..."), "file");
         assert_eq!(safe_name(""), "file");
         assert_eq!(safe_name("Rapport été.pdf"), "Rapport été.pdf");
+        assert_eq!(safe_name(" .envrc"), "envrc", "spaces do not shield a dot");
+        assert_eq!(safe_name(" .. "), "file");
+        assert_eq!(safe_name(". . .x"), "x");
+        assert_eq!(safe_name("invoice\u{202E}fdp.exe"), "invoice_fdp.exe");
+        assert_eq!(
+            safe_name("Screenshot 2026-12-15 at 1.20.03\u{202F}PM.png"),
+            "Screenshot 2026-12-15 at 1.20.03\u{202F}PM.png"
+        );
     }
 
     #[test]
