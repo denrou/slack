@@ -79,6 +79,31 @@ pub fn resolve(client: &Client, names: &mut Names, team_id: &str, spec: &str) ->
     bail!("`{spec}` is not a #channel, an @person, a conversation id or a Slack permalink")
 }
 
+/// The message meant: a permalink's, a thread number's root, or the
+/// `--ts` one in a conversation.
+pub fn message(
+    client: &Client,
+    names: &mut Names,
+    team_id: &str,
+    spec: &str,
+    ts: Option<&str>,
+) -> Result<(String, String)> {
+    if ts.is_none()
+        && let Some(link) = parse_permalink(spec)
+    {
+        return Ok((link.channel, link.ts));
+    }
+    let target = resolve(client, names, team_id, spec)?;
+    match (ts, target.thread_ts) {
+        (Some(ts), _) if is_ts(ts) => Ok((target.channel, ts.to_string())),
+        (Some(ts), _) => bail!("`{ts}` is not a message ts (like 1760880000.000100)"),
+        (None, Some(thread)) => Ok((target.channel, thread)),
+        (None, None) => bail!(
+            "which message of `{spec}`? give its permalink, a thread number, or --ts with its ts"
+        ),
+    }
+}
+
 /// The direct message with a person, opened if it did not exist yet.
 pub fn open_dm(client: &Client, user: &str) -> Result<String> {
     let opened = client.call("conversations.open", &[("users", user)])?;

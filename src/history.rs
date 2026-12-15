@@ -40,7 +40,7 @@ pub struct Message {
 
 /// A file posted with a message, printed as its title alone, `--json`
 /// included: the URLs are fetched with the session cookie, and are of no
-/// use without it.
+/// use without it. `slack download` reads them again from the message.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct File {
     /// The title Slack shows, else the file name.
